@@ -350,6 +350,33 @@ function specList(m) {
   });
 }
 
+// Astroneer: the map's latest data, and where you've walked on each planet (astromap.js draws it).
+// Recorded here so the trail grows while the map is closed too. A point every 8 m.
+// shortcut: one trail per planet, not per save; add the save's name to the key if people play several saves.
+let ASTRO_LAST = null;
+const astroTrails = {};
+function astroTrail(planet) {
+  const key = `hs-astro-trail-${planet ?? 0}`;
+  if (!astroTrails[key]) { try { astroTrails[key] = JSON.parse(localStorage.getItem(key) || '[]'); } catch { astroTrails[key] = []; } astroTrails[key].unsaved = 0; }
+  return astroTrails[key];
+}
+function astroTrailSave(planet) {
+  const key = `hs-astro-trail-${planet ?? 0}`, t = astroTrail(planet);
+  try { localStorage.setItem(key, JSON.stringify(t)); t.unsaved = 0; } catch { t.splice(0, t.length >> 1); }
+}
+function astroSeen(d) {
+  ASTRO_LAST = d;
+  if (d?.me) {
+    const t = astroTrail(d.planet), last = t[t.length - 1];
+    if (!last || Math.hypot(d.me[0] - last[0], d.me[1] - last[1], d.me[2] - last[2]) >= 800) {
+      t.push(d.me.map(Math.round));
+      if (t.length > 40000) t.splice(0, 5000);
+      if (++t.unsaved >= 10) astroTrailSave(d.planet);
+    }
+  }
+  if (typeof AstroMap !== 'undefined') AstroMap.feed(d);
+}
+
 // Tells the trainer which values the running game should have.
 let radarOpen = false;
 let lastTrainer = '';

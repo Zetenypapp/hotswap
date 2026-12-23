@@ -19,7 +19,7 @@ use std::{
 use tauri::{AppHandle, Emitter};
 
 /// Events the engine may pass to the interface.
-const EVENTS: [&str; 2] = ["trainer-status", "radar"];
+const EVENTS: [&str; 4] = ["trainer-status", "radar", "astromap", "dctfaults"];
 pub const MISSING: &str = "HotSwap's mod engine (hotswap-engine.exe) is missing. Windows Security may have removed it: see Settings → About.";
 
 #[derive(Default)]
@@ -41,11 +41,11 @@ struct Inner {
 pub struct Engine(Arc<Inner>);
 
 /// The engine: in release builds the downloaded one (engine_dir), in dev builds the one cargo builds
-/// next to the app.
+/// next to the app (hsengine.exe first: Tauri's hotswap-engine.exe copy can be an old build).
 pub fn exe() -> Option<PathBuf> {
     if cfg!(debug_assertions) {
         let me = std::env::current_exe().ok()?;
-        return [me.with_file_name("hotswap-engine.exe"), me.with_file_name("hsengine.exe")].into_iter().find(|p| p.is_file());
+        return [me.with_file_name("hsengine.exe"), me.with_file_name("hotswap-engine.exe")].into_iter().find(|p| p.is_file());
     }
     Some(engine_dir()?.join("hotswap-engine.exe"))
 }
@@ -316,6 +316,7 @@ fn engine_state_of(app: &AppHandle) -> Value {
         "dev": cfg!(debug_assertions),
         "version": installed_version(),
         "message": problem,
+        "dir": engine_dir(),
     })
 }
 

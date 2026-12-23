@@ -11,6 +11,7 @@
     "allow-clips-open",
     "allow-clips-status",
     "allow-clips-settings",
+    "allow-clips-notice",
     "allow-log-ui",
     "allow-overlay-fit",
     "allow-overlay-input",

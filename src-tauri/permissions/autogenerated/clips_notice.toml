@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clips-notice"
+description = "Enables the clips_notice command without any pre-configured scope."
+commands.allow = ["clips_notice"]
+
+[[permission]]
+identifier = "deny-clips-notice"
+description = "Denies the clips_notice command without any pre-configured scope."
+commands.deny = ["clips_notice"]

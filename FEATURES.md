@@ -81,6 +81,14 @@ No Damage, Infinite Fuel, No Fatigue, Repair Truck and Trailer, Refuel, Infinite
 
 Infinite Money, Add $100,000, Add 100 Research Points, Infinite Fuel, Infinite Batteries, Infinite Ammo, No Vehicle Damage, No Engine Overheating, No Player Damage, No Clip, Map Teleport, Unlock All Components, Unlock All Islands, Clear Fog of War, Clear Weather, No Sharks and No Megalodon. They work through the game's own addon system (no memory editing): HotSwap adds a HotSwap addon, which you turn on when you create a world.
 
+### 👩‍🚀 Astroneer (experimental, solo and host only)
+
+Infinite Oxygen, Invincible, Dig Anything, Dig Strength, Brush Size, Tool Range, Walk Speed, Jump Height and Game Speed. Mods turn off by themselves while you're in someone else's game. Plus a **live map** on the Maps page: your position on the planet you're on (in the planet's colours), your beacons, landing pads, gateways, vehicles and wrecks, a trail of where you've been coloured by depth, and a Nearby view with distances, a scale and a compass, or the whole globe.
+
+### 🖥️ Data Center Tycoon (read only)
+
+A **Repairs** panel on the game's page: HotSwap reads the game once a second and shows which machines need a repair (breakers, coolant, network, air filters, drives, blades and more), with the fix from the [DataCenter Tycoon Wiki](https://datacenter-tycoon.fandom.com/wiki/DataCenter_Tycoon_Wiki). It only reads: nothing in the game or your save is ever changed.
+
 ### 🧟 Unturned (experimental, singleplayer only)
 
 Infinite Health, No Hunger, No Thirst, Infinite Stamina, No Infection, Infinite Oxygen, Infinite Ammo, No Weapon Decay and Add 1,000 Experience. Unturned's servers use VAC and BattlEye, so the mods only run in singleplayer: HotSwap checks twice a second that the game is its own server with no anti-cheat active, turns everything off the moment you join a server, and stops touching the game until it restarts if an anti-cheat loads.

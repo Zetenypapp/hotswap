@@ -59,6 +59,9 @@ pub struct Ue {
     /// How much earlier than usual UStruct's parts are: 0x10 when the build leaves out
     /// FStructBaseChain (some shipping builds do), else 0.
     struct_shift: std::sync::OnceLock<u64>,
+    /// UE 5.8 moved things in the object table: the count sits right after the chunk list
+    /// (+0x18 instead of +0x24) and each item starts with its flags, the object at +8.
+    new_table: bool,
 }
 
 impl Ue {
@@ -77,6 +80,7 @@ impl Ue {
             layout: Default::default(),
             old: false,
             struct_shift: Default::default(),
+            new_table: false,
         };
         // FName 0 is always "None"; if not, the layout guesses are wrong for this game.
         match ue.fname(0).as_deref() {
@@ -91,7 +95,7 @@ impl Ue {
         let p = Proc::open(pid)?;
         let (base, _) = p.module(module).ok_or("game module not loaded")?;
         let (objs, names) = super::scan::find_tables(&p, base);
-        let mut ue = Ue { p, objects: 0, names: 0, process_event: 0, name_cache: Default::default(), layout: Default::default(), old: false, struct_shift: Default::default() };
+        let mut ue = Ue { p, objects: 0, names: 0, process_event: 0, name_cache: Default::default(), layout: Default::default(), old: false, struct_shift: Default::default(), new_table: false };
         let pool = names.into_iter().take(100_000).find(|&n| {
             ue.names = n;
             ue.name_cache.lock().unwrap().clear();
@@ -110,11 +114,12 @@ impl Ue {
             }
         };
         ue.name_cache.lock().unwrap().clear();
-        // The real object table's first object is the CoreUObject package.
-        ue.objects = objs.into_iter().find(|&o| {
-            ue.objects = o;
+        // The real object table's first object is the CoreUObject package (tried in both layouts).
+        let found = objs.into_iter().flat_map(|o| [(o, false), (o, true)]).find(|&(o, new)| {
+            (ue.objects, ue.new_table) = (o, new);
             ue.object(0).and_then(|x| ue.name_of(x)).as_deref() == Some("/Script/CoreUObject")
-        }).ok_or("couldn't find the object table")?;
+        });
+        (ue.objects, ue.new_table) = found.ok_or("couldn't find the object table")?;
         Ok(ue)
     }
 
@@ -173,14 +178,20 @@ impl Ue {
     }
 
     pub fn count(&self) -> u32 {
-        self.p.read::<i32>(self.objects + 0x10 + 0x14).unwrap_or(0).max(0) as u32
+        let at = if self.new_table { 0x10 + 0x08 } else { 0x10 + 0x14 };
+        self.p.read::<i32>(self.objects + at).unwrap_or(0).max(0) as u32
     }
 
     /// Address of the object at slot `i`, if that slot is in use.
     pub fn object(&self, i: u32) -> Option<u64> {
         let chunks = self.p.ptr(self.objects + 0x10)?;
         let chunk = self.p.ptr(chunks + (i as u64 / CHUNK) * 8)?;
-        self.p.ptr(chunk + (i as u64 % CHUNK) * ITEM_SIZE)
+        self.p.ptr(chunk + (i as u64 % CHUNK) * ITEM_SIZE + self.item_obj())
+    }
+
+    /// Where the object pointer sits in an FUObjectItem.
+    fn item_obj(&self) -> u64 {
+        if self.new_table { 8 } else { 0 }
     }
 
     pub fn name_of(&self, obj: u64) -> Option<String> {
@@ -206,7 +217,8 @@ impl Ue {
             if !self.p.read_into(chunk, &mut buf) {
                 continue;
             }
-            out.extend(buf.chunks(ITEM_SIZE as usize).map(|it| u64::from_le_bytes(it[..8].try_into().unwrap())).filter(|&o| o != 0));
+            let at = self.item_obj() as usize;
+            out.extend(buf.chunks(ITEM_SIZE as usize).map(|it| u64::from_le_bytes(it[at..at + 8].try_into().unwrap())).filter(|&o| o != 0));
         }
         out
     }

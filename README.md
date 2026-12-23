@@ -14,7 +14,8 @@ HotSwap is a free, open-source, ad-free mod app for **single-player** PC games o
 ## 🎮 Games
 
 - **Live mods:** Satisfactory, Subnautica, Subnautica: Below Zero, Subnautica 2, R.E.P.O., Kerbal Space Program, Oxygen Not Included and Mon Bazou.
-- **Experimental** (new, not tested in game yet): Euro Truck Simulator 2, American Truck Simulator, Stormworks, Unturned (singleplayer only), GTA V story mode, Mr.Mine, Internet Cafe Simulator 2, Streamer Life Simulator, Bakery Simulator, My Garage, Farming Simulator 19 and 22, Supermarket Together, Embr and Firefighting Simulator: The Squad (the last six also when you host, for friends who know).
+- **Experimental** (new, not tested in game yet): Astroneer, Euro Truck Simulator 2, American Truck Simulator, Stormworks, Unturned (singleplayer only), GTA V story mode, Mr.Mine, Internet Cafe Simulator 2, Streamer Life Simulator, Bakery Simulator, My Garage, Farming Simulator 19 and 22, Supermarket Together, Embr and Firefighting Simulator: The Squad (the last six also when you host, for friends who know).
+- **Read only:** Data Center Tycoon shows which machines need a repair, and how to fix them.
 - **Engine mods** for any single-player **Unity, Unreal, Godot, RPG Maker or Ren'Py** game, like Game Speed, Unlock FPS and Field of View.
 
 Every other game still shows up in your library with art, playtime and launching. [See every game's mods →](FEATURES.md#-games)
@@ -25,7 +26,7 @@ Every other game still shows up in your library with art, playtime and launching
 - 🏎️ **Boost:** a gearbox for your PC while you play, from Eco to Redline, every gear yours to change, on its own page ([details](FEATURES.md#️-boost))
 - 🎨 **Make it yours:** colors for every part, page and text, plus Boost only and Overlay only modes ([details](FEATURES.md#-make-it-yours))
 - 🧩 **Mod loader:** install community mods from ficsit.app, Thunderstore, Nexus Mods and SpaceDock
-- 🗺️ **Live maps** for Satisfactory and Subnautica, with your position and teleport
+- 🗺️ **Live maps** for Satisfactory, Subnautica and Astroneer, with your position and teleport
 - ⛏️ **Minecraft map** (Java Edition) through the small **HotSwap Link** Fabric mod: the world fills in as you explore, a seed preview of the rest in single-player, your position and pins
 - 📚 **Your whole library** from Steam, Epic and GOG, with news, deals and playtime on Home
 - 🛡️ **Safe by design:** no mods for anti-cheat games, signed updates, a locked-down app ([Security](#️-security))

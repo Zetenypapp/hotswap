@@ -39,6 +39,8 @@ document.addEventListener('securitypolicyviolation', e => invoke?.('log_ui', { m
       pushMenu();
     });
     listen?.('mod-progress', e => { if (typeof Mods !== 'undefined') Mods.onProgress(e.payload); });
+    listen?.('astromap', e => astroSeen(e.payload));
+    listen?.('dctfaults', e => dctSeen(e.payload));
     listen?.('trainer-status', e => { TRAINER = e.payload; if (state.view === 'game') { renderMods(); renderPanel(); } if (state.mini) renderMini(); pushMenu(); });
     listen?.('hotkey-up', e => { if (e.payload === state.sheetKey) showSheet(false); });
     listen?.('overlay-input', e => onOverlayInput(e.payload || {}));

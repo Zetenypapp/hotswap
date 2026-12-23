@@ -42,11 +42,12 @@ function featuresSettings() {
   };
   const n = FEATURES.filter(f => !featOn(f[0])).length;
   const mode = currentMode();
-  return `<div class="set-group"><h2>Mode</h2>
+  return `<div class="set-group"><div class="set-row"><div class="txt"><b>Quickstart</b><span>The first-start guide on Home: how to get going in four steps.</span></div><button class="btn" data-quickstart>Show it again</button></div></div>
+    <div class="set-group"><h2>Mode</h2>
     <div class="modes">${MODES.map(([k, name, what]) => `<button class="mode${mode === k ? ' on' : ''}" data-featmode="${k}"><b>${name}</b><span>${what}</span></button>`).join('')}</div>
     <div class="set-tip">${mode ? '' : '<b>Custom:</b> your own mix of features below. '}Pick a mode for a lighter HotSwap, or switch single features below.</div>
   </div>
-  ${ENGINE ? `<div class="set-group"><h2>Mods</h2>${engineRow()}</div>` : ''}
+  ${ENGINE ? `<div class="set-group"><h2>Mods</h2>${engineRow()}${exclusionRow()}</div>` : ''}
   <div class="set-group"><h2>Features</h2>
     <div class="set-row"><div class="txt"><b>Turn off what you don’t use</b><span>Switched off features don’t load or run at all, so HotSwap uses less memory, network and CPU. ${n ? `${n} off right now.` : 'Everything is on.'}</span></div>
       <div class="btnrow"><button class="btn" data-featall="0" title="Only mods, hotkeys, the overlay and update checks">Minimal</button><button class="btn" data-featall="1">All on</button></div></div>
@@ -126,6 +127,14 @@ function engineRow() {
   return `<div class="set-row"><div class="txt"><b>Mod engine: ${status}</b><span>${ENGINE_WHY}</span></div>${btn}</div>`;
 }
 
+// Windows Security keeps removing the engine: the user adds the exclusion themselves (an app excluding itself
+// is what malware does, so HotSwap only opens the page and copies the folder).
+function exclusionRow() {
+  if (!ENGINE?.dir) return '';
+  return `<div class="set-row"><div class="txt"><b>Windows Security removes the engine?</b><span>Open Virus &amp; threat protection settings, then Exclusions → Add or remove exclusions → Add an exclusion → Folder, and paste the engine folder: ${esc(ENGINE.dir)}</span></div>
+    <div class="bk-btns"><button class="btn" data-engine="copydir">Copy folder</button><button class="btn" data-engine="defender">Open Windows Security</button></div></div>`;
+}
+
 // On a game page with mods, until the engine is there.
 function engineCard(g) {
   if (!ENGINE || ENGINE.ready || ENGINE.dev || !hasLiveMods(g)) return '';
@@ -140,15 +149,26 @@ function welcomeCard() {
     <p class="dim">Pick what you want. Switched off parts don’t load at all, and you can change it any time in Settings → Features.</p>
     <div class="modes">${MODES.map(([k, name, what]) => `<button class="mode${mode === k ? ' on' : ''}" data-featmode="${k}"><b>${name}</b><span>${what}</span></button>`).join('')}</div>
     ${feat('game') ? engineRow() : ''}
+    <h3>Quickstart</h3>
+    <ol class="quick">
+      <li><b>Start a game.</b> HotSwap spots it and opens its page by itself, or pick it in your Library.</li>
+      <li><b>Switch mods on</b> on the game’s page. They work right away, in single-player only.</li>
+      <li><b>In the game, press <kbd>${esc(state.menuKey || 'Insert')}</kbd></b> for the overlay: mods, stats, Boost, Discord and clips without leaving the game.</li>
+      <li><b>Something off?</b> <kbd>${esc(state.panicKey)}</kbd> turns every mod off at once. Keys are in Settings → Hotkeys and overlay.</li>
+    </ol>
+    <p class="dim">Satisfactory, Subnautica and Astroneer also get a live map on the Maps page.</p>
     <div class="bk-btns"><button class="btn accent" data-welcomed>Done</button></div></section>`;
 }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-engine],[data-welcomed]');
+  const t = e.target.closest('[data-engine],[data-welcomed],[data-quickstart]');
   if (!t) return;
+  if ('quickstart' in t.dataset) { state.welcomed = false; save(); go('home'); return; }
   if ('welcomed' in t.dataset) { state.welcomed = true; save(); render(); return; }
-  if (ENGINE_BUSY) return;
   const how = t.dataset.engine;
+  if (how === 'copydir') { copyText(ENGINE.dir).then(ok => toast('Engine folder', ok ? 'copied' : ENGINE.dir)); return; }
+  if (how === 'defender') { invoke('plugin:opener|open_url', { url: 'windowsdefender://threatsettings' }).catch(err => toast('Windows Security', String(err))); return; }
+  if (ENGINE_BUSY) return;
   ENGINE_BUSY = true; render();
   invoke(how === 'install' ? 'engine_install' : 'engine_remove')
     .then(s => { ENGINE = s; toast('Mod engine', how === 'install' ? 'installed' : 'removed'); })

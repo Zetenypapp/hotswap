@@ -2,10 +2,12 @@
 
 /* ---------- Maps ---------- */
 // Steam app IDs with an interactive map (opened in its own window by the backend).
-const MAP_GAMES = ['526870', '264710'];
+const MAP_GAMES = ['526870', '264710', '361420'];
+// Astroneer's map is a globe (astromap.js), not the flat LocalMap.
+const ASTRO = '361420';
 // Shown on the Maps page but not ready yet.
 const SOON_MAPS = ['387990'];
-const MAP_NAMES = { 526870: 'Satisfactory', 264710: 'Subnautica', 387990: 'Scrap Mechanic' };
+const MAP_NAMES = { 526870: 'Satisfactory', 264710: 'Subnautica', 361420: 'Astroneer', 387990: 'Scrap Mechanic' };
 // Games that also have Satisfactory Calculator's web map.
 const WEB_MAPS = ['526870'];
 
@@ -18,6 +20,7 @@ const MC_MAP = { appId: 'minecraft', name: 'Minecraft' };
 function renderMaps() {
   if (typeof LocalMap === 'undefined') return lazyPage('mapsBody', 'map.js');
   if (mapOpen === 'minecraft' && typeof McMap === 'undefined') return lazyPage('mapsBody', 'mcmap.js');
+  if (mapOpen === ASTRO && typeof AstroMap === 'undefined') return lazyPage('mapsBody', 'astromap.js');
   setAmbient(null);
   const list = MAP_GAMES.map(id => LIB.find(g => String(g.appId) === id) || buildGame({ appId: +id, name: MAP_NAMES[id] }));
   const mc = Object.assign(buildGame({ appId: 0, name: 'Minecraft' }), MC_MAP);
@@ -26,12 +29,14 @@ function renderMaps() {
   const key = open ? `${open.appId}:${mapMode}` : '';
   if (key && $('mapsBody').dataset.key === key) return;
   $('mapsBody').dataset.key = key;
-  if (!open || mapMode !== 'local' || open === mc) LocalMap.unmount();
+  const astro = open && String(open.appId) === ASTRO;
+  if (!open || mapMode !== 'local' || open === mc || astro) LocalMap.unmount();
   if (open !== mc && typeof McMap !== 'undefined') McMap.unmount();
+  if (!astro && typeof AstroMap !== 'undefined') AstroMap.unmount();
   $('mapsBody').innerHTML = open ? `
     <div class="lib-head map-head"><button class="chip" data-mapback>‹ All maps</button><h1>${esc(open.name)}</h1>
       ${WEB_MAPS.includes(String(open.appId)) ? `<div class="seg-tabs"><button class="chip${mapMode === 'local' ? ' on' : ''}" data-mapmode="local">HotSwap map</button><button class="chip${mapMode === 'web' ? ' on' : ''}" data-mapmode="web">Detailed map</button></div>` : ''}
-      <span class="meta">${open === mc ? 'Fills in as you explore, through the HotSwap Link mod. Right-click to pin.' : mapMode === 'web' ? 'By Satisfactory Calculator (their site, their ads).' : WEB_MAPS.includes(String(open.appId)) ? 'Live from your game. Right-click to teleport or pin.' : 'Made from your game\'s terrain files. Right-click to drop a pin.'}</span></div>
+      <span class="meta">${open === mc ? 'Fills in as you explore, through the HotSwap Link mod. Right-click to pin.' : astro ? 'Live from your game: the planet you’re on, you and your beacons.' : mapMode === 'web' ? 'By Satisfactory Calculator (their site, their ads).' : WEB_MAPS.includes(String(open.appId)) ? 'Live from your game. Right-click to teleport or pin.' : 'Made from your game\'s terrain files. Right-click to drop a pin.'}</span></div>
     <div id="mapHost" class="map-host">${mapMode === 'web' ? '<span>Loading map…</span>' : ''}</div>` : `
     <div class="lib-head"><h1>Maps</h1><span class="meta">Resources, collectibles and your factory, live. Pin spots and teleport.</span></div>
     <div class="lib-grid">${list.map(g => `<button class="lib-item" data-map="${g.appId}"><span class="art">${capsule(g)}</span>
@@ -45,6 +50,7 @@ function renderMaps() {
     const host = $('mapHost');
     host.style.height = Math.max(300, innerHeight - host.getBoundingClientRect().top - 16) + 'px';
     if (open === mc) McMap.mount(host);
+    else if (astro) AstroMap.mount(host);
     else LocalMap.mount(host, String(open.appId));
   }
 }
@@ -52,7 +58,7 @@ function renderMaps() {
 // The map is a separate web view laid over #mapHost, so keep it matched to that box and hide it
 // whenever the page (or the palette, which it would cover) says so.
 function syncMap() {
-  if (state.view !== 'maps' && $('mapsBody').dataset.key && typeof LocalMap !== 'undefined') { LocalMap.unmount(); if (typeof McMap !== 'undefined') McMap.unmount(); $('mapsBody').dataset.key = ''; }
+  if (state.view !== 'maps' && $('mapsBody').dataset.key && typeof LocalMap !== 'undefined') { LocalMap.unmount(); if (typeof McMap !== 'undefined') McMap.unmount(); if (typeof AstroMap !== 'undefined') AstroMap.unmount(); $('mapsBody').dataset.key = ''; }
   if (!invoke) return;
   const host = $('mapHost');
   if (state.view !== 'maps' || !mapOpen || mapMode !== 'web' || !host || pal) {
@@ -324,6 +330,8 @@ function renderMods() {
       <p>This game uses ${esc(g.anticheat.join(' and '))}. Changing it while anti-cheat is running can get your account banned, so HotSwap doesn't offer mods here.</p></div>`;
     return;
   }
+  // Data Center Tycoon: no mods (only read), its open repairs instead (dct.js).
+  if (g.id === DCT_ID) { $('mods').innerHTML = dctCard(g); return; }
   if (!g.cats.length) {
     $('mods').innerHTML = g.software
       ? `<div class="nomods">${img(g.art.logo, 'logo')}<h2>${esc(g.name)} is software</h2>

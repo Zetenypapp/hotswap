@@ -113,9 +113,47 @@ pub fn clips_status() -> Value {
             "clipLength": v["clip_length"].as_f64(),
             // Only HotSwap's plugin 1.1+ sends these: the replay settings and their choices.
             "settings": if b.ours && v["settings"].is_object() { settings(&v["settings"]) } else { Value::Null },
+            // HotSwap's plugin 1.1+: FTHR's error bar message and capture health, text only.
+            "notice": if b.ours && v["notice"].is_object() { notice(&v["notice"]) } else { Value::Null },
+            "health": if b.ours && v["health"].is_object() { json!({ "state": text(&v["health"]["state"], 20), "reason": text(&v["health"]["reason"], 200) }) } else { Value::Null },
         });
     }
     json!({ "state": "noplugin" })
+}
+
+fn text(v: &Value, n: usize) -> Value {
+    json!(v.as_str().unwrap_or("").chars().take(n).collect::<String>())
+}
+
+/// FTHR's current error bar message: title, detail, its buttons' names and how many wait behind it.
+fn notice(v: &Value) -> Value {
+    json!({
+        "title": text(&v["title"], 80),
+        "detail": text(&v["detail"], 300),
+        "warning": v["level"] == "warning",
+        "actions": v["actions"].as_array().into_iter().flatten().take(3).map(|a| text(a, 24)).collect::<Vec<_>>(),
+        "more": v["more"].as_u64().unwrap_or(0),
+    })
+}
+
+/// Presses button `action` of FTHR's current error message (like Restart capture), or dismisses it.
+/// `title` is the message the overlay showed; the plugin refuses if FTHR shows another one by now.
+#[tauri::command]
+pub fn clips_notice(title: String, action: Option<u32>) -> Result<(), String> {
+    let body = match action {
+        Some(i) => json!({ "title": title, "action": i }),
+        None => json!({ "title": title, "dismiss": true }),
+    }
+    .to_string();
+    let b = bridges().into_iter().find(|b| b.ours).ok_or("Needs HotSwap's FTHR plugin 1.1")?;
+    match request(&b, "POST", "/notice", Some(&body))? {
+        (200, _) => {
+            crate::logs::write("clips", &format!("FTHR Clips message {title}: {}", action.map_or("dismissed".into(), |i| format!("button {i}"))));
+            Ok(())
+        }
+        (404, _) => Err("Update HotSwap's FTHR plugin to answer FTHR's messages here".into()),
+        (code, v) => Err(v["error"].as_str().map(str::to_string).unwrap_or_else(|| format!("FTHR answered {code}"))),
+    }
 }
 
 /// The plugin's replay settings, passed on as plain values only.
@@ -125,10 +163,10 @@ fn settings(v: &Value) -> Value {
         Value::String(s) => json!(s.chars().take(16).collect::<String>()),
         _ => Value::Null,
     };
-    let keys = ["clip_length", "framerate", "resolution", "quality"];
+    let keys = ["clip_length", "framerate", "resolution", "quality", "post_roll", "mic_volume"];
     json!({
         "current": keys.iter().map(|k| (k.to_string(), one(&v["current"][k]))).collect::<serde_json::Map<_, _>>(),
-        "options": keys.iter().map(|k| (k.to_string(), json!(v["options"][k].as_array().into_iter().flatten().take(16).map(one).collect::<Vec<_>>()))).collect::<serde_json::Map<_, _>>(),
+        "options": keys.iter().map(|k| (k.to_string(), json!(v["options"][k].as_array().into_iter().flatten().take(40).map(one).collect::<Vec<_>>()))).collect::<serde_json::Map<_, _>>(),
         "restartPending": v["restart_pending"].as_bool().unwrap_or(false),
     })
 }
@@ -139,7 +177,7 @@ fn settings(v: &Value) -> Value {
 pub fn clips_settings(key: Option<String>, value: Option<Value>, apply: bool) -> Result<(), String> {
     let mut body = serde_json::Map::new();
     if let (Some(k), Some(v)) = (key, value) {
-        if !["clip_length", "framerate", "resolution", "quality"].contains(&k.as_str()) {
+        if !["clip_length", "framerate", "resolution", "quality", "post_roll", "mic_volume"].contains(&k.as_str()) {
             return Err("Unknown setting".into());
         }
         body.insert(k, v);

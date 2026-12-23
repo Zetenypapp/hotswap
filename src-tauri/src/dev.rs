@@ -71,14 +71,36 @@ pub fn run() {
         println!("{}", boost::test_display(&exe));
         return;
     }
-    // Dev aid: `hotswap --engine-test <engine> <exe name part> <path> <value> [type]` writes through a path.
+    // Dev aid: `hotswap --dct-faults` prints Data Center Tycoon's open repair jobs (reads only).
+    if std::env::args().any(|a| a == "--dct-faults") {
+        let mut sys = sysinfo::System::new();
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        let pid = sys.processes().values().find(|p| p.name().to_string_lossy().starts_with("AITycoon-Win64")).map(|p| p.pid().as_u32());
+        match engines::Live::attach("unreal", pid, None) {
+            Ok(mut s) => println!("{}", trainer::dct_faults(&mut s)),
+            Err(e) => println!("attach failed: {e}"),
+        }
+        return;
+    }
+    // Dev aid: `hotswap --astro-map` prints what Astroneer's map gets (reads only).
+    if std::env::args().any(|a| a == "--astro-map") {
+        let mut sys = sysinfo::System::new();
+        sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        let pid = sys.processes().values().find(|p| p.name().to_string_lossy().starts_with("Astro-Win64")).map(|p| p.pid().as_u32());
+        match engines::Live::attach("unreal", pid, None) {
+            Ok(mut s) => println!("{}", trainer::astro_map(&mut s)),
+            Err(e) => println!("attach failed: {e}"),
+        }
+        return;
+    }
+    // Dev aid: `hotswap --engine-test <engine> <exe name part> <path> [value] [type]` writes through a path (no value or `-`: only reads).
     if let Some(i) = std::env::args().position(|a| a == "--engine-test") {
         let a: Vec<String> = std::env::args().collect();
         let exe = a.get(i + 2).cloned().unwrap_or_default().to_lowercase();
         let mut sys = sysinfo::System::new();
         sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
         let Some(pid) = sys.processes().values().find(|p| p.name().to_string_lossy().to_lowercase().contains(&exe)).map(|p| p.pid().as_u32()) else { return println!("not running") };
-        let v = a.get(i + 4).and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        let v = a.get(i + 4).and_then(|v| v.parse().ok()).unwrap_or(f64::NAN);
         println!("{}", engines::test_path(&a[i + 1], pid, &a[i + 3], v, a.get(i + 5).map(|s| s.as_str())));
         return;
     }
@@ -196,6 +218,21 @@ pub fn run() {
                     }
                 }
                 for (k, n) in counts { println!("{n:6} {k}"); }
+            } else if cls == "fn" {
+                // Functions (Owner.Name) whose owner or name matches the filter.
+                for o in u.all_objects() {
+                    if u.class_of(o).and_then(|c| u.name_of(c)).as_deref() != Some("Function") { continue; }
+                    let full = format!("{}.{}", u.outer_of(o).and_then(|x| u.name_of(x)).unwrap_or_default(), u.name_of(o).unwrap_or_default());
+                    if full.to_lowercase().contains(&filter) { println!("{full}"); }
+                }
+            } else if cls == "dump" {
+                // `dump <Class> <hex offset> <bytes>`: that field's bytes in every live object of the class, with its owner.
+                let (want, off, len) = (args.get(1).cloned().unwrap_or_default(), u64::from_str_radix(args.get(2).map_or("0", |s| s.trim_start_matches("0x")), 16).unwrap_or(0), args.get(3).and_then(|s| s.parse().ok()).unwrap_or(32usize));
+                for o in u.find_by_class(&want) {
+                    let mut buf = vec![0u8; len];
+                    u.p.read_into(o + off, &mut buf);
+                    println!("{} in {:?}: {:02X?}", u.name_of(o).unwrap_or_default(), u.outer_of(o).and_then(|x| u.name_of(x)), buf);
+                }
             } else if let Some(c) = u.find_class(cls) {
                 for p in u.props(c).into_iter().filter(|p| p.name.to_lowercase().contains(&filter)) {
                     println!("{}.{} : {} @0x{:X}", p.owner, p.name, p.kind, p.offset);

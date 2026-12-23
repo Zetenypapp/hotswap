@@ -93,6 +93,18 @@ pub fn find_tables(p: &Proc, base: u64) -> (Vec<u64>, Vec<u64>) {
             {
                 objects.push(addr + o as u64);
             }
+            // UE 5.8: Objects*, NumElements, MaxElements, NumChunks, MaxChunks (pushed so the
+            // chunk list is at +0x10, like the older layout).
+            let (num, max, chunks, max_chunks) = (u32_at(&d, o + 8), u32_at(&d, o + 12), u32_at(&d, o + 16), u32_at(&d, o + 20));
+            if o >= 0x10
+                && heap_ptr(u64_at(&d, o))
+                && (10_000..20_000_000).contains(&num)
+                && max >= num
+                && max_chunks == max.div_ceil(65536)
+                && chunks == num.div_ceil(65536)
+            {
+                objects.push(addr + o as u64 - 0x10);
+            }
             // FNamePool: lock, CurrentBlock, CurrentByteCursor, then Blocks[]: the first
             // CurrentBlock + 1 are set and the next one is empty.
             let (cur, cursor) = (u32_at(&d, o + 8) as usize, u32_at(&d, o + 12));

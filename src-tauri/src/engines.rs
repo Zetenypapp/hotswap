@@ -354,7 +354,10 @@ pub fn test_path(engine: &str, pid: u32, path: &str, value: f64, ty: Option<&str
     for t in res.targets.into_iter().take(4) {
         s.resolved.insert(path.to_string(), Resolved { targets: vec![t], roots: vec![], at: Instant::now() });
         let before = s.read(t);
-        s.write(t, value);
+        // No value (NaN) = only read.
+        if !value.is_nan() {
+            s.write(t, value);
+        }
         out += &format!("  {t:?}: {before:?} -> {:?}
 ", s.read(t));
     }
@@ -404,7 +407,50 @@ impl Live {
         }
     }
 
+    /// World rotation (quaternion x, y, z, w) and position of every live scene component whose
+    /// pointer is at `path` (e.g. "Class.RootComponent"), for maps. Only reads.
+    pub fn world(&mut self, path: &str) -> Vec<([f64; 4], [f64; 3])> {
+        match self {
+            Live::Mem(s) => s.world(path),
+            _ => vec![],
+        }
+    }
+
+    /// The first live byte at `path` (an enum or flag), for maps. Only reads.
+    pub fn byte(&mut self, path: &str) -> Option<u8> {
+        self.bytes(path).into_iter().next().map(|(_, b)| b)
+    }
+
+    /// The byte at `path` in every live object, with its address. Only reads.
+    pub fn bytes(&mut self, path: &str) -> Vec<(u64, u8)> {
+        match self {
+            Live::Mem(s) => s.bytes(path),
+            _ => vec![],
+        }
+    }
+
     /// Why mods are off right now, if a guard closed them.
+    pub fn read_u64(&self, a: u64) -> Option<u64> {
+        match self {
+            Live::Mem(s) => s.r.p().read::<u64>(a),
+            _ => None,
+        }
+    }
+
+    /// An Unreal FString (UTF-16 pointer, length with the 0) at `a`. Only reads.
+    pub fn fstring(&self, a: u64) -> Option<String> {
+        let Live::Mem(s) = self else { return None };
+        let p = s.r.p();
+        let (ptr, len) = (p.read::<u64>(a)?, p.read::<i32>(a + 8)?);
+        if ptr < 0x10000 || !(1..=256).contains(&len) {
+            return None;
+        }
+        let mut b = vec![0u8; len as usize * 2];
+        p.read_into(ptr, &mut b);
+        let w: Vec<u16> = b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+        Some(String::from_utf16_lossy(&w))
+    }
+
     pub fn note(&self) -> Option<String> {
         match self {
             Live::Mem(s) => s.note.clone(),
@@ -453,13 +499,44 @@ pub struct Session {
     missing: std::collections::HashSet<String>,
     /// Where the `guard` values live (found once, then only read).
     guards: HashMap<String, Vec<Target>>,
+    /// When each guard was last looked up (it is looked up again when it stops passing).
+    guard_at: HashMap<String, Instant>,
     /// Why mods are off right now (the guard failed), for the status line.
     pub note: Option<String>,
 }
 
 impl Session {
+    // shortcut: ComponentToWorld at +0x1D0 is UE4.2x's layout (checked on Astroneer), read it from the class if another game needs it.
+    fn world(&mut self, path: &str) -> Vec<([f64; 4], [f64; 3])> {
+        let Ok(spec) = serde_json::from_value::<Spec>(serde_json::json!({ "at": path, "op": "set", "ty": "u64" })) else { return vec![] };
+        self.targets(&spec, path)
+            .into_iter()
+            .filter_map(|t| match t {
+                Target::Mem(a, _) => {
+                    let p = self.r.p();
+                    let c = p.read::<u64>(a).filter(|c| *c > 0x10000)?;
+                    let f = |o: u64| p.read::<f32>(c + o).map(|v| v as f64);
+                    let q = [f(0x1D0)?, f(0x1D4)?, f(0x1D8)?, f(0x1DC)?];
+                    let v = [f(0x1E0)?, f(0x1E4)?, f(0x1E8)?];
+                    // A real transform has a unit rotation; templates and freed components don't.
+                    let unit = (q.iter().map(|x| x * x).sum::<f64>() - 1.0).abs() < 0.01;
+                    (unit && v.iter().all(|x| x.is_finite())).then_some((q, v))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn bytes(&mut self, path: &str) -> Vec<(u64, u8)> {
+        let Ok(spec) = serde_json::from_value::<Spec>(serde_json::json!({ "at": path, "op": "set", "ty": "u8" })) else { return vec![] };
+        self.targets(&spec, path).into_iter().filter_map(|t| match t {
+            Target::Mem(a, _) => Some((a, self.r.p().read::<u8>(a)?)),
+            _ => None,
+        }).collect()
+    }
+
     pub fn new(r: Box<dyn Reader + Send>) -> Session {
-        Session { r, resolved: HashMap::new(), orig: HashMap::new(), found: HashMap::new(), fields: HashMap::new(), prop_names: Vec::new(), prop_at: HashMap::new(), missing: Default::default(), guards: HashMap::new(), note: None }
+        Session { r, resolved: HashMap::new(), orig: HashMap::new(), found: HashMap::new(), fields: HashMap::new(), prop_names: Vec::new(), prop_at: HashMap::new(), missing: Default::default(), guards: HashMap::new(), guard_at: HashMap::new(), note: None }
     }
 
     /// Live objects of a class, as (object, its own class). Searching is slow, so the result is
@@ -683,8 +760,12 @@ impl Session {
                 if !on {
                     // Put back what we changed (min/max/fill/freeze leave the game's value alone).
                     if let Some(v) = self.orig.remove(&key) {
+                        // "value" sliders go back to their default, not the remembered value: after an
+                        // engine restart mid-game, what it first read can be our own change (stuck at 500%).
+                        // shortcut: "scale" sliders can still remember a changed value after a restart, until we read the class default.
+                        let back = if s.op == "value" { s.def * s.mul } else { v };
                         if matches!(s.op.as_str(), "set" | "scale" | "value") {
-                            self.write(t, v);
+                            self.write(t, back);
                         }
                     }
                     continue;
@@ -723,15 +804,22 @@ impl Session {
     }
 
     fn guard_ok(&mut self, g: &Spec) -> bool {
-        if !self.guards.contains_key(&g.at) {
-            let found = self.resolve(&g.at, g.ty.as_deref().and_then(Ty::parse)).map(|r| r.targets).unwrap_or_default();
-            if found.is_empty() {
-                return false;
+        let pass = |s: &mut Self, ts: &[Target]| !ts.is_empty() && ts.iter().all(|&t| matches!(t, Target::Mem(..)) && s.read(t) == Some(g.v));
+        if let Some(ts) = self.guards.get(&g.at).cloned() {
+            if pass(self, &ts) {
+                return true;
             }
-            self.guards.insert(g.at.clone(), found);
         }
-        let ts = self.guards[&g.at].clone();
-        ts.iter().all(|&t| matches!(t, Target::Mem(..)) && self.read(t) == Some(g.v))
+        // Not passing: the object may have been replaced (e.g. the menu's player controller, after
+        // loading into a world), so look it up again, at most every 5 seconds (it's a full search).
+        if self.guard_at.get(&g.at).is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
+            return false;
+        }
+        self.guard_at.insert(g.at.clone(), Instant::now());
+        let found = self.resolve(&g.at, g.ty.as_deref().and_then(Ty::parse)).map(|r| r.targets).unwrap_or_default();
+        let ok = pass(self, &found);
+        self.guards.insert(g.at.clone(), found);
+        ok
     }
 
     pub fn tick(&mut self, specs: &HashMap<String, Vec<Spec>>, values: Option<&HashMap<String, f64>>, actions: &[String], guard: &[Spec]) -> Result<bool, String> {

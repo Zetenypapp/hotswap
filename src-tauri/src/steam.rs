@@ -149,6 +149,8 @@ fn scan_steam() -> Scan {
                 continue;
             }
             let install_dir = kv.get("installdir").cloned().unwrap_or_default();
+            // Steam sometimes writes "appid_573090" as the name (Stormworks): the folder name reads better.
+            let name = if name == format!("appid_{app_id}") && !install_dir.is_empty() { install_dir.clone() } else { name };
             let (minutes, played) = playtime.get(&app_id).copied().unwrap_or_default();
             games.push(Game {
                 id: app_id.to_string(),

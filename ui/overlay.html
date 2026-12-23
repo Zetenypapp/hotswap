@@ -142,6 +142,12 @@
 .cl-set .chip.on { background: var(--c, #3fd49a); color: #0b0d10; }
 .cl-apply { display: flex; align-items: center; gap: 12px; margin: 10px 0 4px; padding: 10px 12px; border-radius: 12px; background: rgba(243, 183, 63, .14); font-size: 12px; }
 .cl-apply span { flex: 1; }
+.cl-note { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: rgba(229, 72, 77, .16); border-left: 3px solid #e5484d; }
+.cl-note.warn { background: rgba(243, 183, 63, .14); border-left-color: #f3b73f; }
+.cl-note b { font-size: 13px; letter-spacing: .5px; }
+.cl-note p { margin: 4px 0 8px; font-size: 12px; opacity: .85; }
+.cl-note div { display: flex; align-items: center; gap: 8px; }
+.cl-note span { font-size: 11px; opacity: .6; }
   .cl-act b { font-size: 14px; }
   .cl-act span { font-size: 12px; opacity: .65; }
   .cl-act.on { background: #e5484d; color: #fff; }
@@ -571,12 +577,30 @@
   function clipsSettings(s) {
     const st = s.settings;
     if (!st) return '';
-    const fmt = { clip_length: v => v >= 60 ? `${v / 60}m` : `${v}s`, framerate: v => `${v}`, resolution: v => v === 'source' ? 'Source' : v, quality: v => v[0].toUpperCase() + v.slice(1) };
-    const names = { clip_length: 'Replay length', framerate: 'Frame rate', resolution: 'Resolution', quality: 'Quality' };
-    const row = k => `<div class="cl-set"><span>${names[k]}</span><div>${(st.options[k] || []).map(v => `<button class="chip${v === st.current[k] ? ' on' : ''}" data-clset="${k}" data-v="${esc(JSON.stringify(v))}">${esc(fmt[k](v))}</button>`).join('')}${st.current[k] === 'custom' ? '<button class="chip on" disabled>Custom</button>' : ''}</div></div>`;
+    const fmt = { clip_length: v => v >= 60 ? `${v / 60}m` : `${v}s`, post_roll: v => v ? `+${v}s` : 'Off', mic_volume: v => v ? `${v}%` : 'Muted', framerate: v => `${v}`, resolution: v => v === 'source' ? 'Source' : v, quality: v => v[0].toUpperCase() + v.slice(1) };
+    const names = { clip_length: 'Replay length', post_roll: 'Forward capture', framerate: 'Frame rate', resolution: 'Resolution', quality: 'Quality', mic_volume: 'Microphone' };
+    // Forward capture (FTHR 2.1.4+) offers 1-30 s: a few steps as chips, plus the current one.
+    const opts = k => (st.options[k] || []).filter(v => k !== 'post_roll' || [0, 3, 5, 10, 15, 20, 30].includes(v) || v === st.current[k]);
+    const row = k => `<div class="cl-set"><span>${names[k]}</span><div>${opts(k).map(v => `<button class="chip${v === st.current[k] ? ' on' : ''}" data-clset="${k}" data-v="${esc(JSON.stringify(v))}">${esc(fmt[k](v))}</button>`).join('')}${st.current[k] === 'custom' ? '<button class="chip on" disabled>Custom</button>' : ''}</div></div>`;
     const recording = s.recording !== 'idle';
-    return `<div class="bdo-h">Capture settings</div>${Object.keys(names).map(row).join('')}
+    return `<div class="bdo-h">Capture settings</div>${Object.keys(names).filter(k => st.options[k]?.length).map(row).join('')}
       ${st.restartPending ? `<div class="cl-apply"><span>${recording ? 'Stop the recording to apply.' : 'Applying restarts capture: the current replay buffer is cleared.'}</span><button class="btn on" data-clapply${recording ? ' disabled' : ''}>Apply</button></div>` : ''}`;
+  }
+  // FTHR's own error bar message (HotSwap's plugin 1.1+), with its buttons, so it's seen without leaving the game.
+  function clipsNotice(s) {
+    const n = s.notice;
+    if (!n) return '';
+    const label = a => a.charAt(0) + a.slice(1).toLowerCase();
+    return `<div class="cl-note${n.warning ? ' warn' : ''}"><b>${esc(n.title)}</b><p>${esc(n.detail)}</p>
+      <div>${n.actions.map((a, i) => `<button class="btn on" data-clnote="${i}">${esc(label(a))}</button>`).join('')}<button class="btn" data-clnote="x">Dismiss</button>${n.more ? `<span>+${n.more} more in FTHR</span>` : ''}</div></div>`;
+  }
+  async function clipNote(action) {
+    try { await invoke('clips_notice', { title: clips.notice.title, action }); clipMsg = action == null ? null : { t: 'Done: FTHR is on it' }; }
+    catch (e) { clipMsg = { t: String(e), err: true }; }
+    const m = clipMsg;
+    if (m) setTimeout(() => { if (clipMsg === m) { clipMsg = null; if (view === 'clips') renderMenu(); } }, 3500);
+    renderMenu();
+    setTimeout(pollClips, 200);
   }
   async function clipSet(key, value, apply) {
     try { await invoke('clips_settings', { key, value, apply: !!apply }); clipMsg = apply ? { t: 'Applying: FTHR restarts capture' } : null; }
@@ -600,7 +624,9 @@
     const kick = !s.ready ? 'Starting' : recNow ? 'Recording' : rec ? 'Recording · ' + esc(s.recording) : live ? 'Replay buffer on' : 'Not capturing';
     const k = !s.ready ? '#8a8f98' : recNow ? '#e5484d' : live ? '#3fd49a' : '#f3b73f';
     const len = s.clipLength ? (s.clipLength >= 60 && s.clipLength % 60 === 0 ? `${s.clipLength / 60} minute${s.clipLength > 60 ? 's' : ''}` : `${s.clipLength} seconds`) : null;
-    const text = !s.ready ? 'FTHR is getting ready.' : live ? `Save the last ${len || 'moments'} as a clip. FTHR shows when it’s saved.` : 'FTHR isn’t capturing right now. Start capture in FTHR to save replays.';
+    // FTHR's own reason when capture is unhealthy (e.g. stalled: not receiving new frames).
+    const why = s.health && s.health.state !== 'healthy' && s.health.reason ? s.health.reason : '';
+    const text = !s.ready ? 'FTHR is getting ready.' : live ? `Save the last ${len || 'moments'} as a clip. FTHR shows when it’s saved.${why ? ' ' + esc(why) : ''}` : why ? esc(why) : 'FTHR isn’t capturing right now. Start capture in FTHR to save replays.';
     const sel = i => (clipSel === i ? ' sel' : '');
     const off = s.ready ? '' : ' disabled';
     return `<div class="cl">
@@ -608,6 +634,7 @@
         <div><div class="cl-kick"><i></i>${kick}</div><b class="big cl-name">${FTHR}FTHR Clips</b><p>${text}</p></div>
         <button class="cl-save${sel(0)}" data-clip="save_clip"${s.ready && live ? '' : ' disabled'}>${CLIP}Save clip</button>
       </section>
+      ${clipsNotice(s)}
       <div class="cl-acts">
         <button class="cl-act${rec ? ' on' : ''}${sel(1)}" data-clip="toggle_recording"${off}><b>${rec ? 'Stop recording' : 'Record'}</b><span>${rec ? 'Saves the recording' : 'A full recording until you stop'}</span></button>
         <button class="cl-act${sel(2)}" data-clip="mark_highlight"${s.ready && live ? '' : ' disabled'}><b>Mark highlight</b><span>Flags this moment</span></button>
@@ -730,6 +757,8 @@
     if (t.closest('[data-bclean]')) { send({ type: 'boostClean' }); return; }
     const cb = t.closest('[data-clip]');
     if (cb) { if (!cb.disabled) { clipSel = CLIP_ACTS.indexOf(cb.dataset.clip); clipDo(cb.dataset.clip); } return; }
+    const cn = t.closest('[data-clnote]');
+    if (cn) { if (clips?.notice) clipNote(cn.dataset.clnote === 'x' ? null : +cn.dataset.clnote); return; }
     const cs = t.closest('[data-clset]');
     if (cs) { clipSet(cs.dataset.clset, JSON.parse(cs.dataset.v), false); return; }
     if (t.closest('[data-clapply]')) { if (!t.closest('[data-clapply]').disabled) clipSet(null, null, true); return; }

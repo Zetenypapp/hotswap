@@ -341,6 +341,22 @@ textarea:focus { box-shadow: inset 0 0 0 1px var(--glass-3); }
 .nomods h2 { margin: 0; font-size: 20px; font-weight: 800; }
 .nomods p { margin: 0; color: var(--muted); font-weight: 500; line-height: 1.5; }
 
+/* Data Center Tycoon repairs (dct.js) */
+.dct { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 18px; }
+.dct-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dct-title b { font-size: 16px; font-weight: 800; }
+.dct-title span, .dct-note, .dct-links { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.dct a { color: var(--accent); }
+.dct-ok { margin: 0; padding: 14px 16px; border-radius: 14px; background: rgba(63,212,154,.08); border: 1px solid rgba(63,212,154,.25); font-weight: 600; }
+.dct-job { padding: 14px 16px; border-radius: 14px; background: rgba(229,72,77,.07); border: 1px solid rgba(229,72,77,.3); display: flex; flex-direction: column; gap: 6px; }
+.dct-head { display: flex; align-items: center; gap: 10px; }
+.dct-head b { font-size: 15px; }
+.dct-n { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(229,72,77,.2); }
+.dct-job ul, .dct-steps ol { margin: 0; padding-left: 20px; line-height: 1.55; }
+.dct-links { margin: 0; }
+.dct-steps summary { cursor: pointer; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.dct kbd { padding: 0 5px; border-radius: 5px; border: 1px solid rgba(255,255,255,.2); font-size: 11.5px; }
+
 /* ---------- Home ---------- */
 .home-view { padding: 6px 32px 48px; display: flex; flex-direction: column; gap: 32px; }
 .hello h1 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -.02em; }
@@ -874,3 +890,5 @@ body.mini .minibox { display: flex; flex-direction: column; height: 100%; backgr
 .engine-card { margin: 0 0 12px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
 .welcome .modes, .engine-card .set-row { padding-left: 0; padding-right: 0; }
 .welcome .set-row, .engine-card .set-row { padding: 4px 0; }
+.welcome h3 { margin: 6px 0 0; font-size: 14px; }
+.welcome .quick { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 13px; }

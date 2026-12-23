@@ -13,6 +13,105 @@ use std::{
 };
 
 pub const SATISFACTORY: &str = "526870";
+pub const ASTRONEER: &str = "361420";
+/// Data Center Tycoon: only read (the user's save), never written. Shows which machines need a repair.
+pub const DCT: &str = "5458740";
+
+/// Data Center Tycoon's open repair jobs: how many machines need each one. The job is the first
+/// byte of a repair part's State (EDCTRepairJob: 0 = nothing to do). Only reads.
+pub fn dct_faults(s: &mut crate::engines::Live) -> serde_json::Value {
+    // Most specific class first: a machine found again through a parent class is skipped.
+    const KINDS: [(&str, &str); 22] = [
+        ("BP_DCT_GasGenerator_C", "Gas generator"), ("DCTGasTurbine", "Gas turbine (medium voltage)"), ("DCTPowerGenerator", "Generator"),
+        ("DCTTransformerLarge", "Large transformer"), ("DCTTransformer", "Transformer"), ("DCTSubstation", "Substation"),
+        ("DCTFuelCell", "Fuel cell"), ("DCTMicroReactor", "Micro reactor"), ("DCTMiniReactor", "Mini reactor"),
+        ("DCTCracUnit", "CRAC unit"), ("DCTCoolingPump", "Cooling pump"), ("DCTCoolantDistributionUnit", "Coolant distribution unit"),
+        ("DCTImmersionTank", "Immersion tank"), ("DCTCryoPlant", "Cryo plant"), ("DCTMainframe", "Mainframe"),
+        ("DCTServerWorkbench", "Server workbench"), ("DCTStorageRackS2", "Storage rack S2"), ("DCTStorageRackS1", "Storage rack S1"),
+        ("DCTStorageRack", "Storage rack"), ("BP_DCT_ServerRackT5_C", "Server rack T5"), ("DCTServerRack", "Server rack"), ("DCTUtilityActor", "Machine"),
+    ];
+    const PARTS: [(&str, &str); 6] = [("Repair", ""), ("FilterRepair", " filter"), ("LoopRepair", " cooling loop"), ("DriveRepair", " drives"), ("BladeRepair", " blades"), ("BenchRepair", "")];
+    let mut seen = std::collections::HashSet::new();
+    let mut jobs: std::collections::BTreeMap<u8, Vec<serde_json::Value>> = Default::default();
+    for (class, name) in KINDS {
+        // The machine owning each repair (the State's component's outer), numbered by address so it stays put.
+        let mut found: Vec<(u64, &str, u8, u64)> = vec![];
+        for (part, label) in PARTS {
+            for (a, j) in s.bytes(&format!("{class}.{part}.State")) {
+                if seen.insert(a) {
+                    // State: Job u8 @0, Flags u16 @2. shortcut: a real breaker trip had flag 0x4, hand-switched
+                    // ones didn't (3 samples, 2026-12-16); recheck when one is mislabelled.
+                    let flags = s.read_u64(a).map_or(0, |v| (v >> 16) & 0xFFFF);
+                    found.push((s.read_u64(a - 0xC0 + 0x20).unwrap_or(a), label, j, flags));
+                }
+            }
+        }
+        let mut owners: Vec<u64> = found.iter().map(|f| f.0).collect();
+        owners.sort_unstable();
+        owners.dedup();
+        for (owner, label, j, flags) in found.into_iter().filter(|f| f.2 != 0) {
+            let n = owners.iter().position(|o| *o == owner).unwrap_or(0) + 1;
+            // The player's own name for the machine (FString CustomName on DCTUtilityActor), if set.
+            let own = s.fstring(owner + 0x600).filter(|t| !t.is_empty() && !["Rack", "Mainframe", "Workbench"].iter().any(|k| class.contains(k)));
+            let shown = own.map_or(format!("{name} #{n}{label}"), |t| format!("{t}{label}"));
+            jobs.entry(j).or_default().push(serde_json::json!({ "name": shown, "manual": j == 6 && flags & 4 == 0, "flags": flags }));
+        }
+    }
+    serde_json::json!({ "jobs": jobs.into_iter().map(|(j, m)| serde_json::json!({ "job": j, "count": m.len(), "machines": m })).collect::<Vec<_>>() })
+}
+
+/// Astroneer's map: you, your beacons and the planet's landmarks, in the planet's own coordinates
+/// (world position minus the planet's centre, turned back by the planet's rotation; Astroneer moves
+/// the world's origin around, so raw world positions drift). Kinds by blueprint, most specific first;
+/// an object found again through a parent class is skipped.
+pub fn astro_map(s: &mut crate::engines::Live) -> serde_json::Value {
+    const KINDS: &[(&str, &str)] = &[
+        ("home", "Beacon_Home_C"), ("corpse", "Beacon_Corpse_C"), ("buddy", "Beacon_Buddy_C"), ("reward", "Beacon_MissionReward_C"),
+        ("pad", "Beacon_LandingPad_C"), ("natural", "Beacon_LandingPad_Natural_C"), ("shuttle", "Beacon_Shuttle_C"), ("beacon", "Beacon_C"),
+        ("gateway", "GatewayEngine_Base_C"), ("vehicle", "RoverBase"), ("vehicle", "Shuttle"),
+        ("wreck", "ModernPOI_Base_HabitatSM_01_C"), ("wreck", "ModernPOI_Base_HabitatXL_01_Medium_C"), ("wreck", "ModernPOI_Base_HabitatXL_02_Medium_C"),
+        ("wreck", "ModernPOI_Base_ResearchSupport_C"), ("wreck", "ModernPOI_Base_Rover_Small_C"), ("wreck", "ModernPOI_Base_SmelterSupport_C"),
+        ("wreck", "ModernPOI_Base_T2_Platform_A_C"), ("wreck", "ModernPOI_Base_T2_Platform_B_C"), ("wreck", "ModernPOI_Base_T3_Platform_A_C"),
+        ("wreck", "ModernPOI_Base_CoalFarm_Small_C"), ("wreck", "ModernPOI_Base_WindFarm_Small_C"),
+    ];
+    // EPlanetIdentifier: 1 Sylva, 2 Desolo, 3 Vesania, 4 Novus, 5 Calidor, 6 Glacio, 7 Atrox (the UI names them).
+    let planet = s.byte("AstroCharacter.LocalSolarBody.PlanetIdentifier");
+    let Some((q, c)) = s.world("AstroCharacter.LocalSolarBody.RootComponent").into_iter().next() else {
+        return serde_json::json!({ "planet": planet, "me": null, "marks": [] });
+    };
+    let local = |v: [f64; 3]| unrotate(q, [v[0] - c[0], v[1] - c[1], v[2] - c[2]]);
+    let me = s.world("AstroCharacter.RootComponent").into_iter().map(|(_, v)| local(v)).next();
+    let mut marks: Vec<(&str, [f64; 3])> = Vec::new();
+    for (kind, class) in KINDS {
+        for (_, v) in s.world(&format!("{class}.RootComponent")) {
+            let p = local(v);
+            let far = |q: &[f64; 3]| (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f64>() > 1.0;
+            // Other planets' things are millions of units away; planets are ~200k across.
+            let here = p.iter().map(|x| x * x).sum::<f64>() < 6e5f64.powi(2);
+            if here && marks.iter().all(|(_, q)| far(q)) && me.map_or(true, |m| far(&m)) {
+                marks.push((kind, p));
+            }
+        }
+    }
+    serde_json::json!({ "planet": planet, "me": me, "marks": marks.iter().map(|(k, p)| serde_json::json!({ "kind": k, "at": p })).collect::<Vec<_>>() })
+}
+
+/// Turns `v` back by the rotation `q` (x, y, z, w): world direction to the planet's own.
+fn unrotate(q: [f64; 4], v: [f64; 3]) -> [f64; 3] {
+    let (u, w) = ([-q[0], -q[1], -q[2]], q[3]);
+    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let t = cross(u, v).map(|x| 2.0 * x);
+    let ut = cross(u, t);
+    [v[0] + w * t[0] + ut[0], v[1] + w * t[1] + ut[1], v[2] + w * t[2] + ut[2]]
+}
+
+#[test]
+fn unrotate_turns_back() {
+    // 90 degrees about Z takes x to y; turning y back gives x.
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    let v = unrotate([0.0, 0.0, h, h], [0.0, 1.0, 0.0]);
+    assert!((v[0] - 1.0).abs() < 1e-9 && v[1].abs() < 1e-9 && v[2].abs() < 1e-9, "{v:?}");
+}
 
 #[derive(Default)]
 struct Wanted {
@@ -88,6 +187,8 @@ impl Trainer {
             let mut locked: Option<u32> = None;
             let mut generic_pid: Option<u32> = None;
             let mut last_attach: Option<Instant> = None;
+            let mut last_map: Option<Instant> = None;
+            let mut dct: Option<crate::engines::Live> = None;
             // Why the generic engine mods couldn't connect, for the status line.
             let mut attach_error: Option<String> = None;
             let mut last = Status { game: None, connected: false, message: String::new() };
@@ -326,6 +427,30 @@ impl Trainer {
                             _ => Status { game: game.clone(), connected: false, message: "Waiting for the game to load".into() },
                         }
                     }
+                    Some(DCT) => {
+                        if dct.is_none() && last_attach.map_or(true, |t| t.elapsed() > Duration::from_secs(3)) {
+                            last_attach = Some(Instant::now());
+                            dct = crate::engines::Live::attach("unreal", pid_of(DCT), install_of(DCT))
+                                .map_err(|e| {
+                                    if attach_error.as_ref() != Some(&e) {
+                                        log(&format!("{DCT} attach: {e}"));
+                                    }
+                                    attach_error = Some(e);
+                                })
+                                .ok();
+                        }
+                        if dct.is_some() && last_map.map_or(true, |t| t.elapsed() >= Duration::from_secs(1)) {
+                            last_map = Some(Instant::now());
+                            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dct.as_mut().map(dct_faults))) {
+                                Ok(Some(v)) => emit("dctfaults", v),
+                                _ => dct = None,
+                            }
+                        }
+                        match &dct {
+                            Some(_) => Status { game: game.clone(), connected: true, message: "Reading only: repairs show on this page".into() },
+                            None => Status { game: game.clone(), connected: false, message: attach_error.clone().unwrap_or_else(|| "Waiting for the game to load".into()) },
+                        }
+                    }
                     Some(g) if engine.is_some() && !specs.is_empty() => {
                         let engine = engine.clone().unwrap_or_default();
                         // Singleplayer-only games: an anti-cheat loaded into the game means it went
@@ -365,6 +490,15 @@ impl Trainer {
                             })
                         }))
                         .unwrap_or_else(|_| Some(Err("Lost track of the game, reconnecting".into())));
+                        // Astroneer's map, once a second while mods are allowed (reads only; never in someone else's game).
+                        if g == ASTRONEER && matches!(result, Some(Ok(true))) && last_map.map_or(true, |t| t.elapsed() >= Duration::from_secs(1)) {
+                            if let Some((_, s, _)) = generic.as_mut() {
+                                last_map = Some(Instant::now());
+                                if let Ok(v) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| astro_map(s))) {
+                                    emit("astromap", v);
+                                }
+                            }
+                        }
                         match result {
                             Some(Ok(true)) => Status { game: game.clone(), connected: true, message: "Connected".into() },
                             Some(Err(e)) => {

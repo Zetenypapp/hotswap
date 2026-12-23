@@ -235,6 +235,23 @@ const CATALOG = {
       T('No Smoke Damage', 'Smoke never wears anyone down.', [{ at: 'FGAttributeSet.SmokeHealth.@0x8', best: true }, { at: 'FGAttributeSet.SmokeHealth.@0xC', best: true }]),
       T('Infinite Air', 'Breathing apparatus tanks never run out.', { at: 'BP_SCBA_C.CurrentAirSupply', fill: 'MaxAirSupply' })] },
   ]},
+  // Astroneer: Unreal 4 without symbols (read by layout, ue/scan.rs), no anti-cheat, co-op over its own
+  // servers. AstroCharacter has its own movement component (AstroMovementComponent: MaxSpeed,
+  // JumpVerticalImpulse) and runtime flags (bFreeOxygen, bInvincible) that aren't saved. Host only, like
+  // Firefighting Simulator: a joined player's own controller isn't the Authority (3).
+  361420: { genre: 'Space sandbox', experimental: true, hostOnly: true, offline: [{ at: 'AstroPlayerController.Role', is: 3 }],
+    offlineNote: 'Solo and games you host only: mods turn off by themselves while you’re in someone else’s game. Use them with friends who know.', cats: [
+    { name: 'Astronaut', mods: [T('Infinite Oxygen', 'Your oxygen never runs out, even far from a tether.', { at: 'AstroCharacter.bFreeOxygen', set: 1 }),
+      T('Invincible', 'No damage from falls, hazards or plants.', { at: 'AstroCharacter.bInvincible', set: 1 })] },
+    // The terrain tool's own values (what drill and boost mods raise), so the slots stay free.
+    { name: 'Terrain Tool', mods: [T('Dig Anything', 'Dig through any ground, however hard, without drill mods. The creative mode setting.', { at: 'DeformTool.bCreativeModeIgnoreHardness', set: 1 }),
+      S('Dig Strength', 50, 500, 25, 100, 'Percent of normal digging power, like a boost mod.', { at: 'DeformTool.BaseDeformationItensity', scale: true }),
+      S('Brush Size', 50, 300, 10, 100, 'Percent of the normal digging area.', { at: 'DeformTool.BaseBrushDeformationScale', scale: true }),
+      S('Tool Range', 50, 300, 10, 100, 'Percent of how far the tool reaches.', { at: 'DeformTool.ToolRange', scale: true })] },
+    { name: 'Movement', mods: [S('Walk Speed', 50, 300, 10, 100, 'Percent of your normal top speed.', { at: 'AstroCharacter.AstroMovementComponent.MaxSpeed', scale: true }),
+      S('Jump Height', 50, 300, 10, 100, 'Percent of your normal jump.', { at: 'AstroCharacter.AstroMovementComponent.JumpVerticalImpulse', scale: true })] },
+    { name: 'Game', mods: [S('Game Speed', 10, 500, 10, 100, 'Percent of normal speed, for everything in the game.', { at: 'WorldSettings.TimeDilation', value: true, mul: 0.01 })] },
+  ]},
   // Farming Simulator 19 and 22: through a small mod HotSwap adds to the game (farming.rs). It has
   // to be turned on in the save, and only the server (single-player or the host) changes anything.
   787860: { genre: 'Farming sim', experimental: true, offline: true, offlineNote: FS_NOTE, cats: FS_CATS },
